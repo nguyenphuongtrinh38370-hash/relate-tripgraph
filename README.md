@@ -23,8 +23,9 @@ node cli.js "MATCH (p:Person) RETURN p.name"
 node test.js
 ```
 
-The first run seeds a fresh local Relate store at `tripgraph-demo.rl`. The store
-is generated, not shipped. Repeated runs reuse it without duplicating records.
+The repository ships a pre-seeded synthetic Relate store at `tripgraph-demo.rl`.
+In a fresh copy without the file, the first run regenerates it from the fictional
+fixture. Repeated runs reuse the store without duplicating records.
 
 ## How Relate is used
 Relate runs embedded in Node through `@relate/relate`. The CLI opens the
