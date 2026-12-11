@@ -1,2 +1,4 @@
 node_modules/
 leads.jsonl
+/tripgraph.rl
+/tripgraph-demo.rl

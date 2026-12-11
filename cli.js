@@ -1,59 +1,61 @@
 // TripGraph — a travel-planning memory graph for AI agents (Relate by Neo4j Hackathon).
 // An agent that plans trips forgets why a day exists. TripGraph stores the trip as a graph:
 // places, activities, people, bookings and constraints, linked by what depends on what.
-// Ask it "what breaks if we drop Paris?" and it answers from relationships, not from a prompt.
+// Ask it "what breaks if we the ferry sells out?" and it answers from relationships, not from a prompt.
 // Relate runs embedded (npm @relate/relate); the store is a directory judges can inspect.
 'use strict';
 const { Database } = require('@relate/relate');
 const fs = require('fs');
 const path = require('path');
 
-const STORE = path.join(__dirname, 'tripgraph.rl');
+const STORE = path.join(__dirname, 'tripgraph-demo.rl');
 
 const SEED = `
-MERGE (t:Trip {id:'nordic17', name:'Nordic 17-Day', start:'2027-02-04', end:'2027-02-20'})
-MERGE (leona:Person {name:'Leona'})
-MERGE (gf:Person {name:'Girlfriend'})
-MERGE (leona)-[:TRAVELS_WITH]->(gf)
-MERGE (leona)-[:BOOKED]->(t)
-MERGE (gf)-[:BOOKED]->(t)
-MERGE (zurich:Place {name:'Zurich'}) MERGE (grindelwald:Place {name:'Grindelwald'})
-MERGE (paris:Place {name:'Paris'}) MERGE (reykjavik:Place {name:'Reykjavik'})
-MERGE (tromso:Place {name:'Tromso'}) MERGE (lofoten:Place {name:'Lofoten'})
-MERGE (t)-[:VISITS {day:1}]->(zurich) MERGE (t)-[:VISITS {day:2}]->(grindelwald)
-MERGE (t)-[:VISITS {day:3}]->(paris) MERGE (t)-[:VISITS {day:6}]->(reykjavik)
-MERGE (t)-[:VISITS {day:11}]->(tromso) MERGE (t)-[:VISITS {day:14}]->(lofoten)
-MERGE (golden:Activity {name:'Golden Circle tour', day:7})
-MERGE (glacier:Activity {name:'Glacier hike', day:9})
-MERGE (sled:Activity {name:'Dog sledding', day:12})
-MERGE (aurora:Activity {name:'Aurora hunting', day:12})
-MERGE (ferry:Booking {name:'Havila ferry Tromso-Svolvaer', date:'2027-02-16', status:'SOLD OUT'})
-MERGE (visa:Constraint {name:'Schengen via Norway (VFS)', detail:'Norway is longest stay (6 nights)'})
-MERGE (t)-[:INCLUDES]->(golden) MERGE (t)-[:INCLUDES]->(glacier)
-MERGE (t)-[:INCLUDES]->(sled) MERGE (t)-[:INCLUDES]->(aurora)
-MERGE (t)-[:BOOKED]->(ferry) MERGE (t)-[:REQUIRES]->(visa)
-MERGE (sled)-[:DEPENDS_ON]->(ferry)
-MERGE (aurora)-[:DEPENDS_ON]->(ferry)
-MERGE (lofoten)-[:REACHED_BY]->(ferry)
-MERGE (paris)-[:HOSTS]->(gf)
+MERGE (t:Trip {id:'demo-coast-loop', name:'The Lantern Coast Loop', startDay:1, endDay:7})
+MERGE (mina:Person {name:'Mina Park'})
+MERGE (alex:Person {name:'Alex Reed'})
+MERGE (mina)-[:TRAVELS_WITH]->(alex)
+MERGE (mina)-[:BOOKED]->(t)
+MERGE (alex)-[:BOOKED]->(t)
+MERGE (harbor:Place {name:'Harbor A'}) MERGE (ridge:Place {name:'Birch Ridge'})
+MERGE (market:Place {name:'Lantern Market'}) MERGE (terminal:Place {name:'Tide Terminal'})
+MERGE (island:Place {name:'Island B'}) MERGE (drift:Place {name:'Drift Point'})
+MERGE (t)-[:VISITS {day:1}]->(harbor) MERGE (t)-[:VISITS {day:2}]->(ridge)
+MERGE (t)-[:VISITS {day:3}]->(market) MERGE (t)-[:VISITS {day:4}]->(terminal)
+MERGE (t)-[:VISITS {day:5}]->(island) MERGE (t)-[:VISITS {day:7}]->(drift)
+MERGE (marketWalk:Activity {name:'Market Walk', day:3})
+MERGE (ridgeLookout:Activity {name:'Ridge Lookout', day:2})
+MERGE (tidepool:Activity {name:'Tidepool Walk', day:5})
+MERGE (lighthouse:Activity {name:'Lighthouse Tour', day:5})
+MERGE (ferry:Booking {name:'Day 4 Island B Ferry', day:4, status:'SOLD OUT'})
+MERGE (shuttle:Booking {name:'Bay Shuttle', day:1, status:'CONFIRMED'})
+MERGE (permit:Constraint {name:'Island Pass', detail:'Demo permit required for the reserved walk'})
+MERGE (t)-[:INCLUDES]->(marketWalk) MERGE (t)-[:INCLUDES]->(ridgeLookout)
+MERGE (t)-[:INCLUDES]->(tidepool) MERGE (t)-[:INCLUDES]->(lighthouse)
+MERGE (t)-[:BOOKED]->(ferry) MERGE (t)-[:BOOKED]->(shuttle)
+MERGE (t)-[:REQUIRES]->(permit)
+MERGE (tidepool)-[:DEPENDS_ON]->(ferry)
+MERGE (lighthouse)-[:DEPENDS_ON]->(ferry)
+MERGE (island)-[:REACHED_BY]->(ferry)
+MERGE (harbor)-[:REACHED_BY]->(shuttle)
+MERGE (market)-[:HOSTS]->(alex)
 `;
 
-// Canned questions an agent/user actually asks. Each maps to one Cypher query.
 const QUESTIONS = {
   'what-depends-on-ferry': {
-    q: 'What breaks if the Feb 16 ferry stays sold out?',
-    cypher: `MATCH (x)-[:DEPENDS_ON]->(f:Booking {name:'Havila ferry Tromso-Svolvaer'}) RETURN x.name AS blocked`,
+    q: 'What breaks if the Day 4 ferry stays sold out?',
+    cypher: `MATCH (x)-[:DEPENDS_ON]->(f:Booking {name:'Day 4 Island B Ferry'}) RETURN x.name AS blocked`,
   },
-  'how-to-lofoten': {
-    q: 'How do we reach Lofoten?',
-    cypher: `MATCH (p:Place {name:'Lofoten'})-[:REACHED_BY]->(b) RETURN b.name AS transport, b.status AS status`,
+  'how-to-island-b': {
+    q: 'How do we reach Island B?',
+    cypher: `MATCH (p:Place {name:'Island B'})-[:REACHED_BY]->(b) RETURN b.name AS transport, b.status AS status`,
   },
   'trip-places': {
     q: 'Which places, in day order?',
     cypher: `MATCH (t:Trip)-[v:VISITS]->(p:Place) RETURN p.name AS place, v.day AS day ORDER BY v.day`,
   },
-  'visa-route': {
-    q: 'Which visa route and why?',
+  'trip-requirements': {
+    q: 'What does this trip require?',
     cypher: `MATCH (t:Trip)-[:REQUIRES]->(c:Constraint) RETURN c.name AS constraint, c.detail AS detail`,
   },
   'who-travels': {
@@ -78,7 +80,7 @@ if (require.main === module) {
   const arg = process.argv[2];
   const fresh = !fs.existsSync(STORE);
   const db = openDb();
-  if (fresh) { seed(db); console.log('seeded new store at tripgraph.rl'); }
+  if (fresh) { seed(db); console.log('seeded new store at tripgraph-demo.rl'); }
   if (!arg || arg === 'questions') {
     console.log('Canned questions (node cli.js <key>):');
     for (const [k, v] of Object.entries(QUESTIONS)) console.log(`  ${k} — ${v.q}`);
